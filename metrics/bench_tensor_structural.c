@@ -2,6 +2,7 @@
 #include <matlib/tensor.h>
 #include <stdio.h>
 
+#define LARGE_N (1024 * 1024)
 #define LARGE_N_WARM 30
 #define LARGE_N_MEASURE 300
 
@@ -63,6 +64,62 @@ static void run_reshape_benchmark(size_t ndim, const size_t *shape,
   matlib_tensor_free(ctx.tensor);
 }
 
+static size_t calc_reshape_non_contiguous_iterations(size_t total_size,
+                                                     size_t large_n_iter) {
+  if (LARGE_N <= total_size) {
+    return large_n_iter;
+  }
+  // O(N) operations, where n = total_size
+  size_t scale = LARGE_N / total_size;
+  return scale * large_n_iter;
+}
+
+static double calc_reshape_non_contiguous_bytes(size_t total_size, size_t ndim,
+                                                size_t new_ndim) {
+  return ((2.0 * sizeof(Tensor)) + (2.0 * (double)ndim * sizeof(size_t)) +
+          (2.0 * (double)new_ndim * sizeof(size_t)) +
+          (2.0 * (double)total_size * sizeof(float)));
+}
+
+static void run_reshape_non_contiguous_benchmark(size_t ndim,
+                                                 const size_t *shape,
+                                                 size_t new_ndim,
+                                                 const size_t *new_shape,
+                                                 const char *name) {
+  Tensor *original = matlib_tensor_rand(ndim, shape, -1.0f, 1.0f);
+
+  size_t axes[ndim];
+  axes[0] = ndim - 1;
+  for (size_t i = 1; i < ndim; i++) {
+    axes[i] = i - 1;
+  }
+
+  TensorreshapeCtx ctx = {
+      .tensor = matlib_tensor_permute(original, axes),
+      .new_ndim = new_ndim,
+      .new_shape = new_shape,
+  };
+
+  matlib_tensor_free(original);
+
+  size_t total_size = ctx.tensor->total_size;
+
+  MetricsConfig cfg = {
+      .name = name,
+      .warmup_iters =
+          calc_reshape_non_contiguous_iterations(total_size, LARGE_N_WARM),
+      .measure_iters =
+          calc_reshape_non_contiguous_iterations(total_size, LARGE_N_MEASURE),
+      .flops = (double)0.0,
+      .bytes = calc_reshape_non_contiguous_bytes(total_size, ndim, new_ndim),
+  };
+
+  MetricsResult res = metrics_run(&cfg, bench_reshape_fn, &ctx);
+  metrics_print_result(&res);
+
+  matlib_tensor_free(ctx.tensor);
+}
+
 static void run_permute_benchmark(size_t ndim, const size_t *shape,
                                   const size_t *axes, const char *name) {
   TensorpermuteCtx ctx = {
@@ -101,13 +158,21 @@ int main(void) {
   size_t lrg_new_shape[] = {1024, 1024};
   size_t lrg_axes[] = {2, 0, 1};
 
-  // matlib_tensor_reshape()
+  // matlib_tensor_reshape() (contiguous input)
   run_reshape_benchmark(3, sml_shape, 2, sml_new_shape,
                         "reshape 4x32x32->64x64");
   run_reshape_benchmark(3, med_shape, 2, med_new_shape,
                         "reshape 16x64x256->512x512");
   run_reshape_benchmark(3, lrg_shape, 2, lrg_new_shape,
                         "reshape 128x128x64->1024x1024");
+
+  // matlib_tensor_reshape() (non-contiguous input)
+  run_reshape_non_contiguous_benchmark(3, sml_shape, 2, sml_new_shape,
+                                       "reshape sml (non-contiguous)");
+  run_reshape_non_contiguous_benchmark(3, med_shape, 2, med_new_shape,
+                                       "reshape med (non-contiguous)");
+  run_reshape_non_contiguous_benchmark(3, lrg_shape, 2, lrg_new_shape,
+                                       "reshape lrg (non-contiguous)");
 
   // matlib_tensor_permute()
   run_permute_benchmark(3, sml_shape, sml_axes, "permute 4x32x32 (2,0,1)");
