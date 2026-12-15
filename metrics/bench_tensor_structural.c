@@ -2,7 +2,6 @@
 #include <matlib/tensor.h>
 #include <stdio.h>
 
-#define LARGE_N (1024 * 1024)
 #define LARGE_N_WARM 30
 #define LARGE_N_MEASURE 300
 
@@ -32,17 +31,13 @@ static void bench_permute_fn(void *ctx) {
   matlib_tensor_free(out);
 }
 
-static size_t calc_iterations(size_t total_size, size_t large_n_iter) {
-  if (LARGE_N <= total_size) {
-    return large_n_iter;
-  }
-  // O(N) operations, where n = total_size
-  size_t scale = LARGE_N / total_size;
-  return scale * large_n_iter;
+static double calc_permute_bytes(size_t ndim) {
+  return ((2.0 * sizeof(Tensor)) + (4.0 * (double)ndim * sizeof(size_t)));
 }
 
-static double calc_bytes(size_t total_size) {
-  return 2.0 * (double)total_size * sizeof(float);
+static double calc_reshape_bytes(size_t ndim, size_t new_ndim) {
+  return ((2.0 * sizeof(Tensor)) + (2.0 * (double)ndim * sizeof(size_t)) +
+          (2.0 * (double)new_ndim * sizeof(size_t)));
 }
 
 static void run_reshape_benchmark(size_t ndim, const size_t *shape,
@@ -54,14 +49,12 @@ static void run_reshape_benchmark(size_t ndim, const size_t *shape,
       .new_shape = new_shape,
   };
 
-  size_t total_size = ctx.tensor->total_size;
-
   MetricsConfig cfg = {
       .name = name,
-      .warmup_iters = calc_iterations(total_size, LARGE_N_WARM),
-      .measure_iters = calc_iterations(total_size, LARGE_N_MEASURE),
+      .warmup_iters = LARGE_N_WARM,
+      .measure_iters = LARGE_N_MEASURE,
       .flops = (double)0.0,
-      .bytes = calc_bytes(total_size),
+      .bytes = calc_reshape_bytes(ndim, new_ndim),
   };
 
   MetricsResult res = metrics_run(&cfg, bench_reshape_fn, &ctx);
@@ -75,14 +68,12 @@ static void run_permute_benchmark(size_t ndim, const size_t *shape,
   TensorpermuteCtx ctx = {
       .tensor = matlib_tensor_rand(ndim, shape, -1.0f, 1.0f), .axes = axes};
 
-  size_t total_size = ctx.tensor->total_size;
-
   MetricsConfig cfg = {
       .name = name,
-      .warmup_iters = calc_iterations(total_size, LARGE_N_WARM),
-      .measure_iters = calc_iterations(total_size, LARGE_N_MEASURE),
+      .warmup_iters = LARGE_N_WARM,
+      .measure_iters = LARGE_N_MEASURE,
       .flops = (double)0.0,
-      .bytes = calc_bytes(total_size),
+      .bytes = calc_permute_bytes(ndim),
   };
 
   MetricsResult res = metrics_run(&cfg, bench_permute_fn, &ctx);
